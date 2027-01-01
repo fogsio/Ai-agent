@@ -18,6 +18,7 @@ from backend.api.routes_tasks import router as tasks_router
 from backend.api.routes_tools_skills import router as tools_skills_router
 from backend.api.routes_user import router as user_router
 from backend.auth.service import AuthError
+from backend.cognition import cloud_ai as cloud_ai_service
 from backend.core.config import get_settings
 from backend.core.crypto import get_crypto
 from backend.db import SessionLocal, init_db
@@ -32,7 +33,7 @@ SEED_KNOWLEDGE = [
     "This platform has no artificial token, message, or hourly usage quotas. Administrators control infrastructure limits only.",
     "Private conversation and memory content is encrypted at rest with AES-256-GCM authenticated encryption.",
     "Users control learning consent. A conversation contributes to shared learning only after opt-in, and a record must pass administrator review before it enters a dataset.",
-    "The local neural model is a small decoder-only transformer trained from scratch on approved data. It is not a general-purpose chatbot, and its continuation can be inaccurate.",
+    "The local neural model is a small decoder-only transformer trained from scratch on approved data. General chat can optionally use a Cloud AI provider configured by an administrator, with native web search when the provider supports it.",
     "A candidate model is never promoted automatically. Promotion requires explicit administrator approval, and the previous model stays available for rollback.",
     "The assistant handles arithmetic, number summaries, private memory, approved knowledge search, workspace files, reports and task scheduling with deterministic tools.",
     "Personal memory is private to each user. Shared knowledge never exposes one user's private conversations or memories to another user.",
@@ -145,11 +146,24 @@ def health():
 
 @app.get("/api/meta/policy", tags=["public"])
 def policy():
+    db = SessionLocal()
+    try:
+        cloud = cloud_ai_service.public_summary(db)
+    finally:
+        db.close()
     return {
         "application": settings.app_name, "version": settings.app_version,
         "unlimited_usage": {"token_quotas": False, "message_quotas": False, "hourly_quotas": False, "paid_credits_required": False, "subscription_required": False, "note": "Infrastructure resource limits and model context windows are technical limits, not commercial quotas."},
         "privacy": {"learning_requires_opt_in": True, "private_memory_isolated": True, "encryption_at_rest": "AES-256-GCM", "password_hashing": "Argon2id"},
-        "intelligence": {"origin": "original implementation in this repository", "external_ai_services": False, "pretrained_weights": False, "architecture": "tiny_transformer (decoder-only, from random initialization)"},
+        "intelligence": {
+            "origin": "original local implementation in this repository",
+            "local_engine": {"architecture": "tiny_transformer (decoder-only, from random initialization)", "pretrained_weights": False},
+            "cloud_ai": cloud,
+            "external_ai_services": cloud["enabled"],
+            "pretrained_weights": False,
+            "architecture": "hybrid: local tiny_transformer + optional Cloud AI provider",
+            "privacy_note": "When Cloud AI is enabled by an administrator, the conversation text sent for that answer goes to the configured provider." if cloud["enabled"] else "No external AI service is active. Chat is answered by the local engine.",
+        },
         "google_sign_in_configured": settings.google_enabled,
     }
 

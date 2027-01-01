@@ -37,10 +37,14 @@ Base URL: `http://localhost:8000` (or same-origin `/api` through the frontend pr
 - `GET /jobs` · `POST /jobs` (allowed operational job types) · `POST /jobs/{id}/cancel`
 - `GET /models` · `POST /models/train` (202) · `GET /models/{id}` · `POST /models/{id}/evaluate` (202) · `POST /models/{id}/generate` · `POST /models/{id}/promote` · `POST /models/{id}/rollback`
 - `GET /approvals` · `GET /proposals` · `POST /proposals/generate` · `POST /proposals/{id}/request-approval` · `GET /experiments`
-- `GET /system` · `PATCH /system/controls` (`{key, value}`) · `PATCH /tools/{name}` (`{enabled}`) · `GET /audit-logs` (`limit`, `action`)
+- `GET /system` · `PATCH /system/controls` (`{key, value}`) · `GET /cloud-ai` (effective config, masked key hint, provider list) · `PUT /cloud-ai` (`{enabled?, provider?, model?, base_url?, web_search?, api_key?, clear_api_key?}`) · `POST /cloud-ai/test` (tests the saved config; returns `{ok, provider, model, latency_ms, reply? | error?}`) · `PATCH /tools/{name}` (`{enabled}`) · `GET /audit-logs` (`limit`, `action`)
+- Cloud AI providers: `openai` (Responses API + `web_search`), `anthropic` (Messages API + `web_search_20250305`), `openrouter` (Chat Completions + `web` plugin), `openai_compatible` (Chat Completions, no native web search). The API key is encrypted at rest and never returned.
 
 ### Health
-`GET /api/health` — status, version, uptime, database check, active model version, queued job count, `unlimited_usage: true`.
+`GET /api/health` — status, version, uptime, database check, active model version, queued job count, `unlimited_usage: true`, and a secret-free `cloud_ai` summary (`enabled`, `provider`, `model`, `web_search`).
+`GET /api/meta/policy` — public policy summary, including `intelligence.cloud_ai` and whether external AI services are active.
+
+When Cloud AI answers a message, `assistant_message.details` contains `reasoning_type` (`cloud_ai` or `cloud_ai+web`), `cloud_ai` (`provider`, `model`, `web_search`, `web_search_used`, `sources`, `usage`, `latency_ms`) and `model_version` such as `cloud:openai`. If the provider fails, `cloud_ai.attempted` and `cloud_ai.error` are set and the local engine answers.
 
 ## Representative payloads
 

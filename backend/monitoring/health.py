@@ -6,6 +6,7 @@ import time
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from backend.cognition import cloud_ai as cloud_ai_service
 from backend.core.config import get_settings
 from backend.learning.model_service import get_active_model
 from backend.models import Job, utcnow
@@ -26,6 +27,7 @@ def health_snapshot(db: Session) -> dict:
         "app": settings.app_name, "version": settings.app_version, "environment": settings.env,
         "time": utcnow().isoformat() + "Z", "uptime_seconds": round(time.time() - START_TIME, 2),
         "database": db_status, "active_model": active.version if active else None,
+        "cloud_ai": cloud_ai_service.public_summary(db),
         "queued_jobs": db.query(Job).filter(Job.status == "queued").count(),
         "unlimited_usage": True,
     }

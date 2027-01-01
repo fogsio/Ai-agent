@@ -38,9 +38,14 @@ def set_control(db: Session, key: str, value, updated_by: str | None = None) -> 
     return row
 
 
+SENSITIVE_CONTROL_KEYS = {"cloud_ai_api_key_enc"}
+
+
 def all_controls(db: Session) -> dict:
     out = dict(DEFAULTS)
     for row in db.query(SystemControl).all():
+        if row.key in SENSITIVE_CONTROL_KEYS:
+            continue
         value = row.value
         out[row.key] = value.get("value") if isinstance(value, dict) and "value" in value else value
     return out

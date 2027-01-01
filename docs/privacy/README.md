@@ -18,6 +18,13 @@ Private text is encrypted with AES-256-GCM before it reaches the database. Encry
 - Private workspace files live under `data/workspace/<user_id>/`; path traversal is rejected.
 - BM25 memory search only receives the requesting user's decrypted memories. Shared learning records are pseudonymous and never expose a user ID to other users.
 
+## Cloud AI processing (optional, admin-controlled)
+
+- Cloud AI is off by default. With no provider key, no chat content leaves the server; the local engine answers.
+- When an administrator enables Cloud AI, a general chat request, recent conversation turns, and any retrieved private memory or approved knowledge are sent to the configured provider (OpenAI, Anthropic, OpenRouter or an OpenAI-compatible endpoint) to produce that answer. The provider's own retention and privacy terms then apply. The workspace header, composer hint and privacy policy state when Cloud AI is active.
+- Deterministic tool calls, workspace files, local memory storage, learning records and local model training stay on this server. Cloud AI output is not used automatically for local model training; feedback still follows the explicit consent and review flow.
+- The Cloud AI API key is stored encrypted with AES-256-GCM and is never returned by the API or written to logs. Admin changes and connection tests are recorded in the audit log without the key.
+
 ## Learning consent and withdrawal
 
 - Consent is opt-in. A `learning_consents` row records every change with policy version and timestamp. Conversation rows snapshot consent at write time.

@@ -111,7 +111,7 @@ export default function Dashboard() {
                   <div><dt>Dataset</dt><dd>{active.dataset_version || '—'}</dd></div>
                   <div><dt>Status</dt><dd><Badge tone="good">active · approved</Badge></dd></div>
                 </dl>
-                <p className="fine">The neural model is a small from-scratch transformer. It gives pattern completions, not general chatbot answers. Deterministic tools are labeled separately.</p>
+                <p className="fine">The local neural model is a small from-scratch transformer. It gives pattern completions, not general chatbot answers. An administrator can also enable a Cloud AI provider for general chat and web search; see AI Workspace for the active engine.</p>
               </>
             ) : <Notice tone="warn">No approved model is active. An administrator can train and approve the baseline model.</Notice>}
           </Card>

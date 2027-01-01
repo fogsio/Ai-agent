@@ -32,6 +32,11 @@ os.environ["ENABLE_WORKER_IN_APP"] = "false"
 os.environ["TRAINING_MAX_STEPS"] = "30"
 os.environ["SEED_CORPUS_PATH"] = str(ROOT / "datasets" / "seed_corpus.jsonl")
 os.environ["SMTP_HOST"] = ""
+os.environ["CLOUD_AI_ENABLED"] = "false"
+os.environ["CLOUD_AI_API_KEY"] = ""
+os.environ["CLOUD_AI_PROVIDER"] = "openai"
+os.environ["CLOUD_AI_MODEL"] = ""
+os.environ["CLOUD_AI_BASE_URL"] = ""
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -94,6 +99,10 @@ class ApiUser:
     def patch(self, path: str, **kwargs):
         headers = {**self.headers(), **kwargs.pop("headers", {})}
         return self.client.patch(path, headers=headers, **kwargs)
+
+    def put(self, path: str, **kwargs):
+        headers = {**self.headers(), **kwargs.pop("headers", {})}
+        return self.client.put(path, headers=headers, **kwargs)
 
     def delete(self, path: str, **kwargs):
         headers = {**self.headers(), **kwargs.pop("headers", {})}

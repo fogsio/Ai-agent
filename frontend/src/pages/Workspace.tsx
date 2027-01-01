@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import {
-  AlertTriangle, Brain, Check, ChevronDown, ChevronUp, MessageSquarePlus, Pencil, Plus,
+  AlertTriangle, Brain, Check, ChevronDown, ChevronUp, Globe, MessageSquarePlus, Pencil, Plus,
   Search, Send, Sparkles, ThumbsDown, ThumbsUp, Trash2, Wrench, X,
 } from 'lucide-react'
 import { api, errorMessage, fmtRelative } from '../api'
 import { Badge, Card, EmptyState, Notice, Spinner, StatusBadge } from '../components/ui'
+
+const markdownComponents = {
+  a: ({ href, children }: any) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>,
+}
 
 function PlanView({ details }: { details: any }) {
   const plan = details?.plan
@@ -76,6 +82,21 @@ function Inspector({ message, onClose }: { message: any | null; onClose: () => v
           <p className="fine">Generated only from this project's trained weights. This is pattern completion and may be wrong.</p>
         </div>
       )}
+      {d.cloud_ai && !d.cloud_ai.attempted && (
+        <div className="inspector-section">
+          <h4><Globe size={14} /> Cloud AI</h4>
+          <p>{d.cloud_ai.provider_label || d.cloud_ai.provider} · <code>{d.cloud_ai.model}</code> · web search {d.cloud_ai.web_search ? 'on' : 'off'}{d.cloud_ai.web_search_used ? ' (used for this answer)' : ''}</p>
+          {d.cloud_ai.sources?.length ? (
+            <div className="source-list">
+              {d.cloud_ai.sources.map((s: any) => <a key={s.url} href={s.url} target="_blank" rel="noopener noreferrer">{s.title || s.url}</a>)}
+            </div>
+          ) : <p className="fine">No cited web sources in this answer.</p>}
+          {d.cloud_ai.latency_ms != null && <p className="fine">Response time: {(d.cloud_ai.latency_ms / 1000).toFixed(2)} s{d.cloud_ai.usage?.total_tokens ? ` · ${d.cloud_ai.usage.total_tokens} tokens` : ''}</p>}
+        </div>
+      )}
+      {d.cloud_ai?.attempted && d.cloud_ai?.error && (
+        <Notice tone="warn">Cloud AI could not answer, so the local engine answered instead. {d.cloud_ai.error}</Notice>
+      )}
       {d.neural_note && <Notice tone="info">{d.neural_note}</Notice>}
       <details className="raw-details"><summary>Raw metadata</summary><pre className="code-block">{JSON.stringify(d, null, 2)}</pre></details>
     </div>
@@ -101,6 +122,7 @@ export default function Workspace() {
   const [fbResults, setFbResults] = useState<Record<string, any>>({})
   const [fbOpen, setFbOpen] = useState<Record<string, boolean>>({})
   const [showConvs, setShowConvs] = useState(false)
+  const [cloud, setCloud] = useState<any | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const textRef = useRef<HTMLTextAreaElement>(null)
 
@@ -123,6 +145,7 @@ export default function Workspace() {
   }, [])
 
   useEffect(() => { loadConvs('') }, [])
+  useEffect(() => { api('/api/meta/policy').then((d) => setCloud(d?.intelligence?.cloud_ai || null)).catch(() => setCloud(null)) }, [])
   useEffect(() => { if (activeId) loadMessages(activeId); else { setMessages([]); setSelected(null) } }, [activeId, loadMessages])
   useEffect(() => { scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' }) }, [messages, sending])
 
@@ -206,6 +229,14 @@ export default function Workspace() {
   }
 
   const activeConv = convs.find((c) => c.id === activeId)
+  const cloudOn = Boolean(cloud?.enabled)
+  const suggestions = [
+    'calculate 12 + 7 * 3', 'analyze numbers: 4, 8, 15, 16, 23, 42', 'remember that my project is Atlas',
+    'search my memories about project', 'write file notes.txt with content Weekly review notes',
+    'make a report: Weekly review; Tools completed; Memory updated', 'read notes.txt',
+    ...(cloudOn ? ['Explain how a neural network learns, in simple terms'] : []),
+    ...(cloudOn && cloud?.web_search ? ["Search the web for today's top technology news"] : []),
+  ]
 
   return (
     <div className="workspace-page">
@@ -241,16 +272,23 @@ export default function Workspace() {
         <section className="chat-pane card">
           <div className="chat-head">
             <div><b>{activeConv?.title || 'New conversation'}</b><small>{activeId ? 'Private to your account · encrypted at rest' : 'Type a goal below to start'}</small></div>
-            {activeConv?.learning_consent ? <Badge tone="good">learning consent saved</Badge> : <Badge tone="neutral">learning consent not granted</Badge>}
+            <span className="chat-head-badges">
+              {cloud && (cloudOn
+                ? <Badge tone="info"><Globe size={12} /> Cloud AI · {cloud.model}{cloud.web_search ? ' · web search' : ''}</Badge>
+                : <Badge tone="neutral">Local engine</Badge>)}
+              {activeConv?.learning_consent ? <Badge tone="good">learning consent saved</Badge> : <Badge tone="neutral">learning consent not granted</Badge>}
+            </span>
           </div>
           <div className="chat-scroll" ref={scrollRef}>
             {!activeId && messages.length === 0 && (
               <div className="chat-empty">
                 <div className="chat-empty-icon"><Sparkles size={28} /></div>
                 <h2>What should we work on?</h2>
-                <p>This is a hybrid assistant: deterministic tools, isolated memory retrieval and a small from-scratch neural model. No external AI service is involved.</p>
+                <p>{cloudOn
+                  ? `Connected to ${cloud.provider_label} — model ${cloud.model}${cloud.web_search ? ' with internet search' : ''}. Deterministic tools still handle arithmetic, files, memory and reports. Open-ended chat sent to the provider leaves this server.`
+                  : 'This is a hybrid assistant: deterministic tools, isolated memory retrieval and a small from-scratch neural model. No external AI service is active. An administrator can connect a Cloud AI provider in Admin > System for general chat and internet search.'}</p>
                 <div className="suggestion-grid">
-                  {['calculate 12 + 7 * 3', 'analyze numbers: 4, 8, 15, 16, 23, 42', 'remember that my project is Atlas', 'search my memories about project', 'write file notes.txt with content Weekly review notes', 'make a report: Weekly review; Tools completed; Memory updated', 'read notes.txt'].map((s) => (
+                  {suggestions.map((s) => (
                     <button key={s} className="suggestion" onClick={() => { setInput(s); textRef.current?.focus() }}>{s}</button>
                   ))}
                 </div>
@@ -267,10 +305,21 @@ export default function Workspace() {
                     <div className="msg-meta">
                       <b>{m.role === 'user' ? 'You' : 'Self-Evolving AI'}</b>
                       <span>{fmtRelative(m.created_at)}</span>
-                      {m.role === 'assistant' && d.reasoning_type && <Badge tone={d.tool ? 'info' : 'violet'}>{d.tool ? `tool · ${d.tool}` : d.reasoning_type}</Badge>}
+                      {m.role === 'assistant' && d.reasoning_type && <Badge tone={d.tool ? 'info' : 'violet'}>{d.tool ? `tool · ${d.tool}` : d.reasoning_type.replace(/_/g, ' ')}</Badge>}
+                      {m.role === 'assistant' && d.cloud_ai && !d.cloud_ai.attempted && <Badge tone="info">cloud · {d.cloud_ai.provider}{d.cloud_ai.web_search ? ' + web' : ''}</Badge>}
                       {m.role === 'assistant' && d.status === 'awaiting_approval' && <Badge tone="warn">approval needed</Badge>}
                     </div>
-                    <div className={`msg-bubble ${m.role}`}>{m.content}</div>
+                    <div className={`msg-bubble ${m.role} ${m.role === 'assistant' ? 'markdown' : ''}`}>
+                      {m.role === 'assistant'
+                        ? <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>{m.content}</ReactMarkdown>
+                        : m.content}
+                    </div>
+                    {m.role === 'assistant' && d.cloud_ai?.sources?.length > 0 && (
+                      <div className="source-list">
+                        <span className="source-label"><Globe size={13} /> Sources</span>
+                        {d.cloud_ai.sources.map((s: any) => <a key={s.url} href={s.url} target="_blank" rel="noopener noreferrer">{s.title || s.url}</a>)}
+                      </div>
+                    )}
                     {m.role === 'assistant' && (
                       <div className="msg-actions">
                         <button className={`btn btn-ghost btn-xs ${selected?.id === m.id ? 'active' : ''}`} onClick={() => setSelected(m)}><Sparkles size={14} /> {selected?.id === m.id ? 'Showing trace' : 'View reasoning'}</button>
@@ -308,14 +357,14 @@ export default function Workspace() {
               )
             })}
             {sending && (
-              <div className="msg-row assistant"><div className="msg-avatar assistant"><Sparkles size={15} /></div><div className="msg-body"><div className="msg-bubble assistant typing"><span /><span /><span /></div><small className="muted">Interpreting goal, checking memory and permissions…</small></div></div>
+              <div className="msg-row assistant"><div className="msg-avatar assistant"><Sparkles size={15} /></div><div className="msg-body"><div className="msg-bubble assistant typing"><span /><span /><span /></div><small className="muted">{cloudOn ? `Thinking with ${cloud.provider_label}${cloud.web_search ? ' and searching the web when needed' : ''}…` : 'Interpreting goal, checking memory and permissions…'}</small></div></div>
             )}
           </div>
           <div className="composer">
             <textarea ref={textRef} className="composer-input" rows={2} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={onKeyDown} placeholder="Ask a question or submit a goal…  (Enter to send, Shift+Enter for a new line)" maxLength={8000} />
             <button className="btn btn-primary send-btn" onClick={send} disabled={sending || !input.trim()}><Send size={16} /> {sending ? 'Working…' : 'Send'}</button>
           </div>
-          <div className="composer-hint"><span>Deterministic tools are used when a goal matches. The neural model is a small local transformer.</span><span>{input.length}/8000</span></div>
+          <div className="composer-hint"><span>{cloudOn ? `Cloud AI: ${cloud.provider_label} · ${cloud.model}${cloud.web_search ? ' · internet search on' : ''}. Prompts go to the configured provider when no local tool matches.` : 'Local engine: deterministic tools and a small neural model. No external AI service is active.'}</span><span>{input.length}/8000</span></div>
         </section>
 
         <aside className="inspector-pane card">

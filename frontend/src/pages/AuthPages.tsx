@@ -273,6 +273,8 @@ export function PolicyPage({ kind }: { kind: 'privacy' | 'terms' }) {
             <p>You can review, edit and delete memories, delete conversations, manage and revoke sessions, export your data as an encrypted file, withdraw learning consent, delete individual learning contributions and request account deletion. Withdrawal blocks new records from entering datasets. Removing information that is already inside model weights may require retraining.</p>
             <h3>Shared learning</h3>
             <p>Conversations contribute only when you opt in. Before a record is stored for learning, credentials and common identifiers are redacted. Records must be reviewed by an administrator and assigned to a versioned dataset before training. Training datasets are grouped so material from one conversation does not cross training, validation and test splits.</p>
+            <h3>Cloud AI and internet search</h3>
+            <p>By default, chat is answered by the local engine and no external AI service receives your text. An administrator can optionally connect a Cloud AI provider (for example OpenAI, Anthropic or OpenRouter) and enable its web search. When Cloud AI is active, the text of a chat request that needs a general answer, recent conversation turns, and any retrieved private memory or approved knowledge are sent to that provider. The provider's own privacy terms then apply. Deterministic tool calls, workspace files and local model training stay on this server.</p>
             <h3>What never enters learning data</h3>
             <p>Passwords, session cookies, reset tokens, OAuth tokens and authentication secrets. Private memory and conversations of one user are never visible to another user.</p>
             <h3>Retention and deletion</h3>
@@ -285,7 +287,7 @@ export function PolicyPage({ kind }: { kind: 'privacy' | 'terms' }) {
             <h3>Service</h3>
             <p>This application runs on infrastructure provided by its operator. It has no artificial token, message, hourly or subscription quotas. Operators may set infrastructure resource limits and pause services to protect reliability.</p>
             <h3>AI limits</h3>
-            <p>The neural model is small and trained from scratch. Neural continuations can be inaccurate. Deterministic tools provide calculations, number summaries, memory retrieval and safe file operations. Verify important results before relying on them.</p>
+            <p>The local neural model is small and trained from scratch. Its continuations can be inaccurate. For general chat, an administrator may enable a third-party Cloud AI provider; that provider can also make mistakes, and web sources can be wrong or out of date. Deterministic tools provide calculations, number summaries, memory retrieval and safe file operations. Verify important results before relying on them.</p>
             <h3>Acceptable use</h3>
             <p>Do not use the platform to attack systems, store illegal material, or attempt to access another user's data. Tools cannot run shell commands and file tools are restricted to each user's private workspace.</p>
             <h3>Your data</h3>

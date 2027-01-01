@@ -162,6 +162,16 @@ class SystemControlUpdate(BaseModel):
     value: Any
 
 
+class CloudAIConfigUpdate(BaseModel):
+    enabled: bool | None = None
+    provider: Literal["openai", "anthropic", "openrouter", "openai_compatible"] | None = None
+    model: str | None = Field(default=None, max_length=200)
+    base_url: str | None = Field(default=None, max_length=500)
+    web_search: bool | None = None
+    api_key: str | None = Field(default=None, max_length=500)
+    clear_api_key: bool = False
+
+
 class GenerateRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=2000)
     max_new_tokens: int = Field(default=40, ge=1, le=128)

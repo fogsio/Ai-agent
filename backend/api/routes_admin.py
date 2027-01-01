@@ -16,6 +16,7 @@ from backend.activity.service import compute_analytics, log_activity, log_auth_e
 from backend.api.routes_auth import user_out
 from backend.api.schemas import (
     ApprovalDecision,
+    CloudAIConfigUpdate,
     DatasetPrepare,
     EvaluateRequest,
     GenerateRequest,
@@ -28,6 +29,7 @@ from backend.api.schemas import (
     UserStatusUpdate,
 )
 from backend.approvals.service import approval_out, decide_approval, expire_stale_approvals
+from backend.cognition import cloud_ai as cloud_ai_service
 from backend.core.config import get_settings
 from backend.core.controls import all_controls, get_control, set_control
 from backend.core.crypto import get_crypto
@@ -633,6 +635,44 @@ def experiments(auth: AuthContext = Depends(require_admin), db: Session = Depend
 @router.get("/system")
 def system(auth: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
     return {"controls": all_controls(db), "resources": _resources(), "limits_note": "These are infrastructure resource controls, not commercial usage quotas."}
+
+
+@router.get("/cloud-ai")
+def get_cloud_ai(auth: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
+    return {"config": cloud_ai_service.public_config(db)}
+
+
+@router.put("/cloud-ai")
+def update_cloud_ai(body: CloudAIConfigUpdate, request: Request, auth: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
+    before = cloud_ai_service.public_config(db)
+    try:
+        cloud_ai_service.update_config(
+            db, enabled=body.enabled, provider=body.provider, model=body.model, base_url=body.base_url,
+            web_search=body.web_search, api_key=body.api_key, clear_api_key=body.clear_api_key,
+            updated_by=auth.user.id,
+        )
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail={"code": "invalid_cloud_ai_config", "message": str(exc)})
+    after = cloud_ai_service.public_config(db)
+    _audit(db, auth, "admin.cloud_ai_updated", "system_control", "cloud_ai", {
+        "provider": after["provider"], "model": after["model"], "enabled": after["enabled"],
+        "web_search": after["web_search"], "api_key_changed": bool(body.api_key) or body.clear_api_key,
+        "before": {k: before[k] for k in ("provider", "model", "enabled", "web_search", "api_key_configured")},
+    }, request)
+    db.commit()
+    return {"config": after}
+
+
+@router.post("/cloud-ai/test")
+def test_cloud_ai(request: Request, auth: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
+    result = cloud_ai_service.test_connection(db)
+    _audit(db, auth, "admin.cloud_ai_tested", "system_control", "cloud_ai", {
+        "ok": result.get("ok"), "provider": result.get("provider"), "model": result.get("model"),
+        "error": (result.get("error") or "")[:200],
+    }, request)
+    db.commit()
+    return result
 
 
 @router.patch("/system/controls")

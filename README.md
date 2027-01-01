@@ -2,9 +2,9 @@
 
 An independent, multi-user, self-evolving AI application. It contains its own byte-level BPE tokenizer, an original trainable transformer implemented with PyTorch primitives, a hybrid assistant, private encrypted storage, consent-based shared learning, background workers, approval-gated model promotion, and an administrator console.
 
-It does **not** call OpenAI, Anthropic, Gemini, Hugging Face, Ollama, LangChain or any other AI service. It has no downloaded pretrained weights or tokenizers. Every neural weight starts from random initialization. It has no token, message, hourly or subscription quotas.
+The local engine does **not** call OpenAI, Anthropic, Gemini, Hugging Face, Ollama, LangChain or any other AI service. It has no downloaded pretrained weights or tokenizers: every local neural weight starts from random initialization. An administrator can optionally connect a **Cloud AI brain** in **Admin → System**: OpenAI (GPT), Anthropic (Claude), OpenRouter, or another OpenAI-compatible API. When connected, open-ended chat uses that provider's model. OpenAI, Anthropic and OpenRouter use the provider's native web search tool, so the assistant can read current internet information and show cited sources. Without a Cloud AI key, chat stays fully local. There are no token, message, hourly or subscription quotas.
 
-> **Honest scope:** the neural model is a compact decoder-only transformer (about 262,000 parameters in the reference baseline). It learns short text patterns and completes text. It is **not** a general-purpose chatbot with the knowledge of a large commercial model. Deterministic tools handle arithmetic, number summaries, reports, approved memory and knowledge retrieval, and safe private-workspace files. Tool results, symbolic plans and neural continuations are labeled separately in the API and UI.
+> **Honest scope:** the local neural model is a compact decoder-only transformer (about 262,000 parameters in the reference baseline). It learns short text patterns and completes text. It is **not** a general-purpose chatbot with the knowledge of a large commercial model. Deterministic tools handle arithmetic, number summaries, reports, approved memory and knowledge retrieval, and safe private-workspace files. When Cloud AI is enabled, a high-power external model answers open-ended chat and can search the web. When it is disabled, the local continuation is clearly labeled as pattern completion. Tool results, Cloud AI answers, symbolic plans and local neural continuations are labeled separately in the API and UI.
 
 Full requirement-by-requirement status is in [REQUIREMENTS_STATUS.md](REQUIREMENTS_STATUS.md). Read it before evaluating the project: it lists what is verified and what is blocked or incomplete.
 
@@ -14,7 +14,7 @@ Full requirement-by-requirement status is in [REQUIREMENTS_STATUS.md](REQUIREMEN
 |---|---|
 | User application | React 19 + TypeScript + Vite SPA: landing page, login/registration/password reset, dashboard, AI workspace, memory center, task manager, approval center, skill library, tool manager, privacy center, settings, and a separate admin console. |
 | Application server | FastAPI: Argon2id passwords, opaque session cookies with hashed tokens, CSRF, rate limiting, Google OAuth 2.0 / OIDC, email verification and reset, user isolation, encrypted field storage, exports, deletion workflow, audit logs, activity analytics. |
-| Intelligence engine | Original tokenizer and `TinyTransformerLM` with manual causal multi-head attention, training loop, checkpoints, inference, BM25 memory retrieval, symbolic intent rules and plans, tool execution, skills, Bayesian experience learning, feedback adaptation. |
+| Intelligence engine | Original tokenizer and `TinyTransformerLM` with manual causal multi-head attention, training loop, checkpoints, inference, BM25 memory retrieval, symbolic intent rules and plans, tool execution, skills, Bayesian experience learning, feedback adaptation. Optional Cloud AI brain (`backend/cognition/cloud_ai.py`) for high-power general chat with native web search, cited sources and local fallback. |
 | Learning infrastructure | Consent records, sanitized learning records with review, versioned datasets with grouped splits, candidate training in separate version folders, held-out evaluation against the active model, experiment reports, approval requests, promotion and rollback, persistent DB-backed job queue and background worker. |
 | Operations | Dockerfiles, Docker Compose (PostgreSQL + API + worker + Nginx), server and cloud deployment notes, encrypted backup/restore, key rotation, health endpoint, audit log, CI workflow. |
 
@@ -40,7 +40,7 @@ REQUIREMENTS_STATUS.md
 - Python 3.11+ (tested on Python 3.12)
 - Node.js 20+ and npm (tested on Node 24 / npm 11)
 - CPU-only is enough. GPU (CUDA) is optional for training.
-- No paid AI API keys, no external model downloads.
+- No paid AI API key is needed for the local engine, and no model weights are downloaded. An optional Cloud AI key (OpenAI, Anthropic, OpenRouter or compatible) enables GPT/Claude-class chat and internet search.
 - For production: PostgreSQL 16 and Docker (optional).
 
 ## Quick start (local development)
@@ -128,8 +128,23 @@ Copy `.env.example` to `.env` for local use. Required in production:
 - `FRONTEND_URL`, `BACKEND_URL` — public URLs.
 - `COOKIE_SECURE=true` behind HTTPS.
 - Optional: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`; SMTP settings for real email delivery; `AUTH_EVENT_RETENTION_DAYS` (default 180) for authentication-event cleanup.
+- Optional Cloud AI: `CLOUD_AI_PROVIDER` (`openai`, `anthropic`, `openrouter`, `openai_compatible`), `CLOUD_AI_MODEL`, `CLOUD_AI_BASE_URL`, `CLOUD_AI_API_KEY`, `CLOUD_AI_WEB_SEARCH` (default true), `CLOUD_AI_ENABLED`, `CLOUD_AI_TIMEOUT_SECONDS` (default 90). These can also be set in **Admin → System**, where the key is stored encrypted in the database and takes priority over the environment.
 
 Never commit `.env`, `data/`, backups, model files from private data, or credentials. `.gitignore` excludes them.
+
+### Cloud AI brain and internet access
+
+The local engine is the default. To use a high-power model and live web search:
+
+1. Open **Admin → System → Cloud AI brain & internet access**.
+2. Choose a provider and enter an exact model ID for your account. Leave the model empty to use the provider default (`gpt-4.1` for OpenAI, `claude-sonnet-4-20250514` for Anthropic, `openai/gpt-4.1` for OpenRouter).
+3. Paste the provider API key. It is encrypted with AES-256-GCM before storage and is never returned by the API. The field only shows the last four characters.
+4. Keep **Internet web search** on. OpenAI uses the Responses API `web_search` tool, Anthropic uses the Messages API `web_search_20250305` tool, and OpenRouter uses its `web` plugin. Answers show cited sources when the provider returns them.
+5. Save and click **Test saved connection**, then open **AI Workspace** and ask a general question. The chat header shows the active Cloud AI model.
+
+`openai_compatible` connects to any Chat Completions endpoint at a custom base URL, but it has no native web search. Deterministic tools (calculator, reports, files, memory search) still run locally when a goal matches. If the provider call fails, the assistant says so and falls back to the local engine. When Cloud AI answers, the current request, recent conversation turns, and any retrieved private memory or approved knowledge are sent to the configured provider. Do not enable it if your users' prompts may not leave your server.
+
+These adapters were tested with a mock HTTP provider and the admin/workspace UI was tested with a local mock provider. **No real OpenAI, Anthropic or OpenRouter key was available in this environment, so a live provider call, real web citations and real model IDs were not verified.**
 
 ### Google Sign-In setup
 
@@ -150,7 +165,7 @@ If `SMTP_HOST` is empty, verification and password-reset tokens are returned as 
 .venv/bin/python -m pytest -q
 ```
 
-The suite covers tokenizer training, model initialization/forward/loss/gradients/updates, checkpoint save/load, training reproducibility, grouped leakage-free splits, BM25 memory, Bayesian feedback learning, encryption and key rotation, encrypted backup/restore, Alembic upgrade/downgrade/re-upgrade, registration/login/logout/session events, Google-unconfigured behavior, user isolation, consent and withdrawal, dataset creation, approval-gated training/promotion, rollback, tool permissions, approvals, task cancellation, skills, worker recovery, encrypted export, persistence, and the 35-step end-to-end workflow. See [REQUIREMENTS_STATUS.md](REQUIREMENTS_STATUS.md) for the latest actual run and evidence.
+The suite covers tokenizer training, model initialization/forward/loss/gradients/updates, checkpoint save/load, training reproducibility, grouped leakage-free splits, BM25 memory, Bayesian feedback learning, encryption and key rotation, encrypted backup/restore, Alembic upgrade/downgrade/re-upgrade, registration/login/logout/session events, Google-unconfigured behavior, user isolation, consent and withdrawal, dataset creation, approval-gated training/promotion, rollback, tool permissions, approvals, task cancellation, skills, worker recovery, encrypted export, persistence, Cloud AI configuration/protocol/fallback with a mock provider (8 tests), and the 35-step end-to-end workflow. See [REQUIREMENTS_STATUS.md](REQUIREMENTS_STATUS.md) for the latest actual run and evidence.
 
 ## Deployment
 
@@ -174,12 +189,14 @@ The Docker images and Compose file are provided but were **not built or deployed
 - Every conversation, memory, task, export, session and learning record query is scoped by the authenticated user ID on the backend. Administrators cannot read conversation or memory content through the admin API.
 - Users can withdraw consent, delete memories/conversations/contributions, export data as an encrypted file, revoke sessions and request account deletion. An administrator processes the purge; private rows are removed and dataset examples from that account are deactivated. Information already inside model weights requires retraining to remove.
 - Login, logout, failed login, session creation, expiry and revocation are recorded in `authentication_events`, separate from learning data. Passwords, cookies, reset tokens and OAuth tokens are never written to activity logs or learning data. The `retention_cleanup` job deletes authentication events older than `AUTH_EVENT_RETENTION_DAYS` (default 180).
+- Cloud AI is disabled by default. Its API key is encrypted at rest and excluded from the admin system-controls response. When an administrator enables Cloud AI, that fact is shown in the workspace and privacy policy, and the text needed for an answer is sent to the configured provider.
 
 See [docs/privacy/README.md](docs/privacy/README.md) and [docs/authentication/README.md](docs/authentication/README.md).
 
 ## Known limitations (summary)
 
-- The neural model is tiny and trained on a small corpus. It cannot hold a general conversation. Most useful answers come from deterministic tools and rules and are labeled as such.
+- The local neural model is tiny and trained on a small corpus. Without Cloud AI it cannot hold a general conversation; most useful answers come from deterministic tools and rules and are labeled as such.
+- Cloud AI (OpenAI, Anthropic, OpenRouter, compatible APIs) is implemented and tested with a mock provider only. No real provider API key was available here, so live answers, real web search citations, provider rate limits and current model IDs are unverified. `openai_compatible` mode has no native web search. Internet access exists only through a configured Cloud AI provider.
 - Google OAuth, SMTP delivery, GPU training and Docker deployment are implemented but unverified here (no credentials, no GPU, no Docker daemon).
 - Retrieval is BM25/full-text plus metadata; semantic/vector retrieval using internally trained embeddings is not implemented.
 - Memory vs. dialogue relations are not a general graph; graph-like relations are stored per memory but traversal is limited.

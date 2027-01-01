@@ -38,7 +38,7 @@ def build_examples() -> list[dict]:
         "The neural model is a small decoder-only transformer initialized from random weights and trained by this project.",
         "The neural model is not a large language model. Its text continuation can be wrong and is shown as a pattern-completion aid.",
         "The reasoning engine uses deterministic rules for arithmetic, number summaries, memory retrieval and tool selection.",
-        "No external AI service, pretrained language model or paid AI API is used for inference, planning, evaluation or training.",
+        "The local model and its training, planning and evaluation use no external AI service or pretrained language model. An administrator can optionally connect a Cloud AI provider for general chat and internet search.",
         "The application has no artificial token quota, message quota or hourly usage quota.",
         "Shared knowledge is separate from private conversations. Only approved global knowledge is visible to every user.",
         "A skill is a versioned workflow of existing tools. It must pass its tests before activation and cannot add new permissions.",

@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import {
-  Activity, AlertOctagon, Ban, BookOpenCheck, Cpu, Gauge, HardDrive, Play, RefreshCw, Save,
+  Activity, AlertOctagon, Ban, BookOpenCheck, Cpu, Gauge, Globe, HardDrive, KeyRound, Play, PlugZap, RefreshCw, Save,
   ScrollText, ShieldAlert, Timer,
 } from 'lucide-react'
 import { api, errorMessage, fmtDate, fmtNumber, pct } from '../../api'
@@ -26,16 +26,86 @@ export default function AdminSystem() {
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [ints, setInts] = useState<Record<string, string>>({})
+  const [cloud, setCloud] = useState<any | null>(null)
+  const [cloudBusy, setCloudBusy] = useState(false)
+  const [cloudTest, setCloudTest] = useState<any | null>(null)
+  const [cloudForm, setCloudForm] = useState({
+    enabled: false, provider: 'openai', model: '', base_url: '', web_search: true, api_key: '',
+  })
 
   async function load() {
     setLoading(true); setError('')
     try {
-      const [s, l] = await Promise.all([api('/api/admin/system'), api('/api/admin/audit-logs?limit=120')])
-      setSystem(s); setLogs(l.logs || [])
-      if (s.controls) setInts(Object.fromEntries(INT_CONTROLS.map((c) => [c.key, String(s.controls[c.key])])))
+      const [s, l, c] = await Promise.all([
+        api('/api/admin/system'), api('/api/admin/audit-logs?limit=120'), api('/api/admin/cloud-ai'),
+      ])
+      setSystem(s); setLogs(l.logs || []); setCloud(c.config)
+      if (s.controls) setInts(Object.fromEntries(INT_CONTROLS.map((ctrl) => [ctrl.key, String(s.controls[ctrl.key])])))
+      setCloudForm({
+        enabled: Boolean(c.config.enabled), provider: c.config.provider || 'openai', model: c.config.model || '',
+        base_url: c.config.base_url || '', web_search: Boolean(c.config.web_search), api_key: '',
+      })
     } catch (err) { setError(errorMessage(err)) } finally { setLoading(false) }
   }
   useEffect(() => { load() }, [])
+
+  function changeCloudProvider(providerId: string) {
+    const info = cloud?.providers?.find((p: any) => p.id === providerId)
+    setCloudForm((prev) => ({
+      ...prev, provider: providerId, model: info?.default_model || '', base_url: '',
+      web_search: providerId === 'openai_compatible' ? false : prev.web_search,
+    }))
+    setCloudTest(null)
+  }
+
+  async function refreshLogs() {
+    try {
+      const l = await api('/api/admin/audit-logs?limit=120')
+      setLogs(l.logs || [])
+    } catch { /* the main action already succeeded */ }
+  }
+
+  async function saveCloud(e: FormEvent) {
+    e.preventDefault(); setCloudBusy(true); setError(''); setNotice(''); setCloudTest(null)
+    try {
+      const body: any = {
+        enabled: cloudForm.enabled, provider: cloudForm.provider, model: cloudForm.model.trim(),
+        base_url: cloudForm.base_url.trim(), web_search: cloudForm.web_search,
+      }
+      if (cloudForm.api_key.trim()) body.api_key = cloudForm.api_key.trim()
+      const data = await api('/api/admin/cloud-ai', { method: 'PUT', body })
+      setCloud(data.config)
+      setCloudForm((prev) => ({
+        ...prev, enabled: Boolean(data.config.enabled), provider: data.config.provider, model: data.config.model || '',
+        base_url: data.config.base_url || '', web_search: Boolean(data.config.web_search), api_key: '',
+      }))
+      setNotice(data.config.usable
+        ? `Cloud AI saved. General chat now uses ${data.config.provider} / ${data.config.model}${data.config.web_search ? ' with web search' : ''}.`
+        : 'Cloud AI settings saved. Enable Cloud AI and add an API key when you are ready.')
+      await refreshLogs()
+    } catch (err) { setError(errorMessage(err)) } finally { setCloudBusy(false) }
+  }
+
+  async function testCloud() {
+    setCloudBusy(true); setError(''); setNotice(''); setCloudTest(null)
+    try {
+      const data = await api('/api/admin/cloud-ai/test', { method: 'POST', body: {} })
+      setCloudTest(data)
+      await refreshLogs()
+    } catch (err) { setError(errorMessage(err)) } finally { setCloudBusy(false) }
+  }
+
+  async function removeSavedKey() {
+    if (!window.confirm('Remove the saved Cloud AI API key? Cloud AI will be disabled unless CLOUD_AI_API_KEY is set in the server environment.')) return
+    setCloudBusy(true); setError(''); setNotice(''); setCloudTest(null)
+    try {
+      const data = await api('/api/admin/cloud-ai', { method: 'PUT', body: { clear_api_key: true, enabled: false } })
+      setCloud(data.config)
+      setCloudForm((prev) => ({ ...prev, enabled: false, api_key: '' }))
+      setNotice('Saved API key removed and Cloud AI disabled.')
+      await refreshLogs()
+    } catch (err) { setError(errorMessage(err)) } finally { setCloudBusy(false) }
+  }
 
   async function update(key: string, value: boolean | number) {
     setBusy(key); setError(''); setNotice('')
@@ -59,6 +129,8 @@ export default function AdminSystem() {
   if (!system) return <Notice tone="bad">{error || 'Could not load system state.'}</Notice>
   const c = system.controls
   const r = system.resources
+  const cloudInfo = cloud?.providers?.find((p: any) => p.id === cloudForm.provider)
+  const cloudSupportsWeb = Boolean(cloudInfo?.supports_web_search)
   return (
     <div>
       <PageHeader title="System controls & audit log" subtitle="Infrastructure controls, emergency stop, resource budgets and the complete administrative audit trail." actions={<button className="btn btn-ghost" onClick={load}><RefreshCw size={15} /> Refresh</button>} />
@@ -67,6 +139,56 @@ export default function AdminSystem() {
       {c.emergency_stop && <Notice tone="bad"><b>Emergency stop is active.</b> Tool execution, task execution and background job processing are blocked for all users. Infrastructure controls are still available.</Notice>}
 
       <div className="admin-grid">
+        <Card
+          title="Cloud AI brain & internet access"
+          className="span-2"
+          actions={<Badge tone={cloud?.usable ? 'good' : cloud?.enabled ? 'warn' : 'neutral'}>{cloud?.usable ? 'connected' : cloud?.enabled ? 'needs setup' : 'local engine only'}</Badge>}
+        >
+          <form className="form-stack" onSubmit={saveCloud}>
+            <div className="setting-row">
+              <div><b><Globe size={15} /> Enable Cloud AI for chat</b><p className="muted">When on, open-ended chat uses a high-power model instead of the small local continuation. Deterministic tools, memory search, files and reports still run locally when a goal matches. When off, chat stays fully local.</p></div>
+              <Toggle checked={cloudForm.enabled} onChange={(v) => setCloudForm({ ...cloudForm, enabled: v })} label="Enable Cloud AI" />
+            </div>
+            <div className="form-row">
+              <Field label="Provider" hint="OpenAI (GPT), Anthropic (Claude), OpenRouter for many models, or another OpenAI-compatible API.">
+                <select className="input" value={cloudForm.provider} onChange={(e) => changeCloudProvider(e.target.value)}>
+                  {(cloud?.providers || []).map((p: any) => <option key={p.id} value={p.id}>{p.label}</option>)}
+                </select>
+              </Field>
+              <Field label="Model" hint="Use an exact model ID enabled for your account. Leave empty for the provider default.">
+                <input className="input" value={cloudForm.model} placeholder={cloudInfo?.default_model || 'model-id'} onChange={(e) => setCloudForm({ ...cloudForm, model: e.target.value })} />
+              </Field>
+            </div>
+            <div className="form-row">
+              <Field label="API key" hint={cloud?.api_key_configured ? `Saved key: ${cloud.api_key_hint} (${cloud.api_key_source}). Leave empty to keep it; type a new key to replace it.` : 'Stored encrypted in the database. It is never returned by the API.'}>
+                <input className="input" type="password" autoComplete="off" value={cloudForm.api_key} placeholder={cloud?.api_key_configured ? 'Key saved - leave empty to keep' : 'Paste provider API key'} onChange={(e) => setCloudForm({ ...cloudForm, api_key: e.target.value })} />
+              </Field>
+              <Field label="API base URL" hint={cloudForm.provider === 'openai_compatible' ? 'Required for a custom API. Include the version path, for example https://host/v1' : 'Leave empty for the provider default endpoint.'}>
+                <input className="input" value={cloudForm.base_url} placeholder={cloudInfo?.default_base_url || 'https://host/v1'} onChange={(e) => setCloudForm({ ...cloudForm, base_url: e.target.value })} />
+              </Field>
+            </div>
+            <div className="setting-row">
+              <div><b><Globe size={15} /> Internet web search</b><p className="muted">{cloudSupportsWeb ? 'Uses the provider\'s native web search tool for current events and changing facts. Answers show cited sources when the provider returns them.' : 'This provider format has no native web search. Choose OpenAI, Anthropic or OpenRouter to give the model internet access.'}</p></div>
+              <Toggle checked={cloudForm.web_search && cloudSupportsWeb} onChange={(v) => setCloudForm({ ...cloudForm, web_search: v })} disabled={!cloudSupportsWeb} label="Internet web search" />
+            </div>
+            <Notice tone="info">
+              <b><KeyRound size={14} /> Privacy and safety:</b> when Cloud AI answers, the conversation text for that request and any retrieved private memory or approved knowledge are sent to the configured provider. The local model stays active for training and rollback. {cloudInfo?.key_url && <a className="link" href={cloudInfo.key_url} target="_blank" rel="noopener noreferrer">Get an API key for {cloudInfo.label}</a>}
+            </Notice>
+            {cloud?.enabled && !cloud?.usable && <Notice tone="warn">Cloud AI is enabled but not ready: {cloud?.status_message}</Notice>}
+            {cloudTest && (
+              <Notice tone={cloudTest.ok ? 'good' : 'bad'} onClose={() => setCloudTest(null)}>
+                {cloudTest.ok ? `Connection test passed in ${(cloudTest.latency_ms / 1000).toFixed(2)} s. Reply: ${cloudTest.reply || 'OK'}` : `Connection test failed: ${cloudTest.error}`}
+              </Notice>
+            )}
+            <div className="cloud-actions">
+              <button className="btn btn-primary" disabled={cloudBusy}><Save size={16} /> {cloudBusy ? 'Working…' : 'Save Cloud AI settings'}</button>
+              <button type="button" className="btn btn-outline" disabled={cloudBusy || !cloud?.usable} onClick={testCloud}><PlugZap size={15} /> Test saved connection</button>
+              {cloud?.api_key_source === 'database' && <button type="button" className="btn btn-ghost" disabled={cloudBusy} onClick={removeSavedKey}>Remove saved key</button>}
+            </div>
+            <p className="fine">The test uses the saved configuration. Save first after changing provider, model or key. All changes are written to the audit log.</p>
+          </form>
+        </Card>
+
         <Card title="Safety switches" className="span-2">
           <div className="switch-grid">
             {BOOL_CONTROLS.map((ctrl) => (

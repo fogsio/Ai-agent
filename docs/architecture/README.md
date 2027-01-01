@@ -4,7 +4,7 @@
 
 1. **User application** (`frontend/`): React SPA. It never enforces privacy or permission rules by itself; hidden UI is not a security boundary. All controls call real API endpoints.
 2. **Central application server** (`backend/api`, `backend/auth`, `backend/activity`, `backend/privacy`, `backend/tasks`, `backend/tools`, `backend/skills`): FastAPI routes, cookie sessions, CSRF, rate limiting, authorization, encrypted storage, approval execution, exports and deletion.
-3. **Independent AI engine** (`intelligence/`, `backend/cognition`, `backend/memory`): tokenizer, transformer, inference, BM25 memory, symbolic intent rules, planning, tool selection, and reasoning-trace generation. No external AI service exists anywhere in the dependency tree.
+3. **Independent AI engine** (`intelligence/`, `backend/cognition`, `backend/memory`): tokenizer, transformer, inference, BM25 memory, symbolic intent rules, planning, tool selection, and reasoning-trace generation. The local engine uses no external AI service. An optional Cloud AI adapter (`backend/cognition/cloud_ai.py`) can answer open-ended chat through OpenAI Responses, Anthropic Messages, OpenRouter or an OpenAI-compatible Chat Completions API, with the provider's native web search when supported. It is disabled until an administrator configures a provider key.
 4. **Continuous learning infrastructure** (`backend/learning`, `backend/workers`, admin pages): consent → sanitized learning record → admin review → versioned dataset → candidate training in a separate directory → held-out evaluation vs. active model → experiment report and approval request → administrator approval → promotion; rollback keeps previous approved weights.
 
 ## Request flow for a workspace message
@@ -18,8 +18,8 @@ POST /api/conversations/{id}/messages
        ├─ private BM25 memory retrieval + approved knowledge search
        ├─ if a deterministic tool/skill applies: build structured plan → execute through permission layer
        │     └─ _needs_approval() → create approval row and task, return "awaiting_approval"
-       ├─ else: neural continuation from the active checkpoint (clearly labeled) + evidence
-       └─ record task, task events, activity event (no secrets)
+       ├─ else: if Cloud AI is enabled and usable → send recent conversation history, retrieved memory/knowledge and the request to the provider (native web search when enabled); otherwise → local neural continuation from the active checkpoint (clearly labeled) + evidence
+       └─ record task, task events, activity event (no secrets); assistant details label cloud_ai, web sources and reasoning type
   → store encrypted assistant message with trace details
   → return messages + approval flag
 ```
@@ -38,7 +38,7 @@ User feedback (`POST /api/conversations/{id}/feedback`) updates Bayesian style/t
 
 - SQLite for local development, PostgreSQL for production (`DATABASE_URL`).
 - Every user-owned row has `user_id`; route and service queries filter by the authenticated user. Tools operate only on `data/workspace/<user_id>/...` with `..` traversal rejection and suffix limits.
-- Private text uses AES-256-GCM (`backend/core/crypto.py`) with key versioning and previous-key decryption for rotation.
+- Private text uses AES-256-GCM (`backend/core/crypto.py`) with key versioning and previous-key decryption for rotation. The optional Cloud AI API key is encrypted the same way in `system_controls` and excluded from the admin controls listing.
 - Admin learning-content and dataset views write audit records. Admin user detail does not return conversation/memory content.
 
 ## Deployment topology

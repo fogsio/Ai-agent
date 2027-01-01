@@ -7,6 +7,7 @@ import threading
 
 from sqlalchemy.orm import Session
 
+from backend.cognition import cloud_ai as cloud_ai_service
 from backend.core.crypto import get_crypto
 from backend.learning.model_service import get_active_model
 from backend.learning.service import (
@@ -123,6 +124,46 @@ def _try_neural(engine: NeuralEngine | None, prompt: str, db: Session | None = N
         sem.release()
 
 
+def _conversation_history(db: Session, conversation_id: str | None, goal: str, limit: int = 20) -> list[dict]:
+    """Recent decrypted turns for the Cloud AI model, excluding the current user message."""
+    if not conversation_id:
+        return []
+    rows = (
+        db.query(Message)
+        .filter(Message.conversation_id == conversation_id)
+        .order_by(Message.created_at.desc())
+        .limit(limit + 1)
+        .all()
+    )
+    rows = list(reversed(rows))
+    crypto = get_crypto()
+    items: list[dict] = []
+    for msg in rows:
+        if msg.role not in {"user", "assistant"}:
+            continue
+        try:
+            content = crypto.decrypt(msg.content_enc)
+        except Exception:
+            continue
+        items.append({"role": msg.role, "content": content[:6000]})
+    if items and items[-1]["role"] == "user" and items[-1]["content"].strip() == goal.strip():
+        items.pop()
+    while items and items[0]["role"] != "user":
+        items.pop(0)
+    kept: list[dict] = []
+    total = 0
+    for item in reversed(items):
+        cost = len(item["content"]) + 16
+        if kept and total + cost > 24000:
+            break
+        kept.append(item)
+        total += cost
+    kept.reverse()
+    while kept and kept[0]["role"] != "user":
+        kept.pop(0)
+    return kept
+
+
 def _tool_answer(tool: str, result: dict) -> str:
     if "error" in result and tool is not None:
         return f"The **{tool}** tool could not complete: {result['error']}"
@@ -214,7 +255,7 @@ def run_cognition(db: Session, user: User, goal: str, conversation_id: str | Non
         plan_steps.append({"step": 3, "action": "check_permissions", "method": "execution-layer permission and approval policy", "tool": tool, "result": "checked on execution"})
         plan_steps.append({"step": 4, "action": "execute_tool", "tool": tool, "arguments": args, "result": "pending"})
     else:
-        plan_steps.append({"step": 3, "action": "compose_response", "method": "retrieved evidence + local neural continuation", "result": "pending"})
+        plan_steps.append({"step": 3, "action": "compose_response", "method": "retrieved evidence, Cloud AI or local neural continuation", "result": "pending"})
     plan = {"goal": goal, "intent": interp["intent"], "steps": plan_steps, "reasoning_type": "symbolic+tool" if tool else "symbolic+memory+neural", "requires_approval": False}
     task = create_task(db, user.id, goal, plan, conversation_id=conversation_id, status="running")
     add_task_event(db, task, "plan_created", f"Intent: {interp['intent']}; style: {style}")
@@ -226,6 +267,9 @@ def run_cognition(db: Session, user: User, goal: str, conversation_id: str | Non
     approval_id = None
     neural = None
     neural_note = None
+    cloud_result = None
+    cloud_error = None
+    cloud_cfg = None
     confidence = 0.35
     status = "completed"
 
@@ -274,38 +318,66 @@ def run_cognition(db: Session, user: User, goal: str, conversation_id: str | Non
         if style == "detailed" and status != "awaiting_approval":
             answer += "\n\n_How this was produced: deterministic intent interpretation, BM25 memory retrieval, and the selected local tool. No external AI service was used._"
     else:
-        memory_lines = [f"- {m['content']}" for m in memories]
-        knowledge_lines = [f"- {k['content']} _(source: {k['source']})_" for k in knowledge]
-        neural, neural_note = _try_neural(engine, goal, db)
-        if tool_outcome is None and (memories or knowledge):
-            parts = []
-            if memory_lines:
-                parts.append("From your private memory:\n" + "\n".join(memory_lines))
-            if knowledge_lines:
-                parts.append("From approved knowledge:\n" + "\n".join(knowledge_lines))
-            answer = "\n\n".join(parts)
-            confidence = min(0.8, 0.55 + 0.08 * (len(memories) + len(knowledge)))
-        else:
-            answer = (
-                "I do not have a deterministic tool result or matching stored knowledge for this goal. "
-                "My local reasoning handles arithmetic, number summaries, private memory, approved knowledge search, "
-                "workspace files, reports and task scheduling. The neural model is a small language model trained from scratch, "
-                "not a general-purpose chatbot."
+        cloud_cfg = cloud_ai_service.resolve_config(db)
+        if cloud_cfg.usable:
+            history = _conversation_history(db, conversation_id, goal)
+            messages = [*history, {"role": "user", "content": goal}]
+            system_prompt = cloud_ai_service.build_system_prompt(
+                style, memories, knowledge, web_search=cloud_cfg.web_search_effective
             )
-            confidence = 0.3
-        if neural and neural.get("completion"):
-            answer += "\n\n**Local neural model continuation** _(pattern completion from its own trained weights; may be inaccurate)_:\n\n> " + neural["completion"].replace("\n", "\n> ")
-            confidence = max(confidence, 0.4)
-        if neural_note and style == "detailed":
-            answer += f"\n\n_Neural note: {neural_note}_"
-        if style == "detailed":
-            answer += f"\n\n_Reasoning trace: intent `{interp['intent']}`; private memories checked: {len(memories)}; knowledge records checked: {len(knowledge)}. Uncertainty is reported as confidence {confidence:.2f}._"
+            try:
+                cloud_result = cloud_ai_service.generate_reply(db, messages, system_prompt, config=cloud_cfg)
+            except cloud_ai_service.CloudAIError as exc:
+                cloud_error = str(exc)
+        if cloud_result is not None:
+            answer = cloud_result.text
+            confidence = 0.86 if cloud_result.web_search_enabled else 0.8
+            plan_steps[-1] = {
+                "step": 3, "action": "compose_response",
+                "method": f"Cloud AI ({cloud_result.provider}/{cloud_result.model})" + (" with web search" if cloud_result.web_search_enabled else ""),
+                "result": "completed", "sources": len(cloud_result.sources),
+            }
+            plan["steps"] = plan_steps
+            plan["reasoning_type"] = "cloud_ai+web" if cloud_result.web_search_used else "cloud_ai"
+            task.plan = plan
+            add_task_event(db, task, "cloud_ai_used", f"{cloud_result.provider}/{cloud_result.model}; web_search={cloud_result.web_search_enabled}")
+        else:
+            memory_lines = [f"- {m['content']}" for m in memories]
+            knowledge_lines = [f"- {k['content']} _(source: {k['source']})_" for k in knowledge]
+            neural, neural_note = _try_neural(engine, goal, db)
+            if tool_outcome is None and (memories or knowledge):
+                parts = []
+                if memory_lines:
+                    parts.append("From your private memory:\n" + "\n".join(memory_lines))
+                if knowledge_lines:
+                    parts.append("From approved knowledge:\n" + "\n".join(knowledge_lines))
+                answer = "\n\n".join(parts)
+                confidence = min(0.8, 0.55 + 0.08 * (len(memories) + len(knowledge)))
+            else:
+                answer = (
+                    "I do not have a deterministic tool result or matching stored knowledge for this goal. "
+                    "My local reasoning handles arithmetic, number summaries, private memory, approved knowledge search, "
+                    "workspace files, reports and task scheduling. The neural model is a small language model trained from scratch, "
+                    "not a general-purpose chatbot. An administrator can enable a Cloud AI provider in Admin > System for general chat and internet search."
+                )
+                confidence = 0.3
+            if neural and neural.get("completion"):
+                answer += "\n\n**Local neural model continuation** _(pattern completion from its own trained weights; may be inaccurate)_:\n\n> " + neural["completion"].replace("\n", "\n> ")
+                confidence = max(confidence, 0.4)
+            if neural_note and style == "detailed":
+                answer += f"\n\n_Neural note: {neural_note}_"
+            if cloud_error:
+                answer += f"\n\n_Cloud AI note: {cloud_error} The local engine answered instead._"
+            if style == "detailed":
+                answer += f"\n\n_Reasoning trace: intent `{interp['intent']}`; private memories checked: {len(memories)}; knowledge records checked: {len(knowledge)}. Uncertainty is reported as confidence {confidence:.2f}._"
 
+    model_version = f"cloud:{cloud_result.provider}"[:50] if cloud_result else (active.version if active else "symbolic-only")
     if status == "completed":
         task.status = "completed"
         set_task_progress(db, task, 1.0, "completed")
         task.result_enc = get_crypto().encrypt(answer[:12000])
-        add_task_event(db, task, "completed", f"Responded using {tool or 'memory+neural composition'} with confidence {confidence:.2f}")
+        method_label = f"cloud_ai ({cloud_result.provider})" if cloud_result else (tool or "memory+neural composition")
+        add_task_event(db, task, "completed", f"Responded using {method_label} with confidence {confidence:.2f}")
         db.commit()
     elif status == "awaiting_approval":
         task.status = "awaiting_approval"
@@ -318,9 +390,13 @@ def run_cognition(db: Session, user: User, goal: str, conversation_id: str | Non
         "approval_id": approval_id, "task_id": task.id, "memory_used": [{"id": m["id"], "content": m["content"], "score": m["score"]} for m in memories],
         "knowledge_used": [{"id": k["id"], "content": k["content"], "score": k["score"]} for k in knowledge],
         "neural_completion": neural, "neural_note": neural_note, "reasoning_type": plan["reasoning_type"],
-        "model_version": active.version if active else None, "plan": plan,
+        "cloud_ai": cloud_result.details() if cloud_result else (
+            {"attempted": True, "error": cloud_error, "provider": cloud_cfg.provider, "model": cloud_cfg.model}
+            if cloud_error and cloud_cfg else None
+        ),
+        "model_version": model_version, "local_model_version": active.version if active else None, "plan": plan,
     }
-    return {"content": answer, "details": details, "task_id": task.id, "model_version": active.version if active else "symbolic-only"}
+    return {"content": answer, "details": details, "task_id": task.id, "model_version": model_version}
 
 
 def apply_feedback(db: Session, user: User, conversation: Conversation, message: Message, score: int, correction: str | None, comment: str | None) -> dict:

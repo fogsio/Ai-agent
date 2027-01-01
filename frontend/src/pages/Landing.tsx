@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import {
-  ArrowRight, BrainCircuit, Database, GitBranch, LockKeyhole, MessageSquareText,
+  ArrowRight, BrainCircuit, Database, GitBranch, Globe, LockKeyhole, MessageSquareText,
   Network, ShieldCheck, Sparkles, UserCheck, Workflow,
 } from 'lucide-react'
 import { useAuth } from '../auth'
@@ -8,6 +8,7 @@ import { useAuth } from '../auth'
 const features = [
   { icon: BrainCircuit, title: 'Original neural engine', text: 'A decoder-only transformer implemented in this project. It starts from random weights, trains locally, and loads only checkpoints it produced.' },
   { icon: MessageSquareText, title: 'Transparent cognition', text: 'Goals become structured plans. Deterministic tools handle arithmetic, number summaries, reports, memory, knowledge and safe workspace files.' },
+  { icon: Globe, title: 'Optional Cloud AI & web search', text: 'An administrator can connect OpenAI, Anthropic Claude or OpenRouter. General chat then uses that model with native internet search and cited sources, while the local engine stays available.' },
   { icon: Database, title: 'Persistent private memory', text: 'Personal memory uses BM25 retrieval and is isolated per account. Content is encrypted with AES-256-GCM before storage.' },
   { icon: UserCheck, title: 'Consent-based learning', text: 'Conversations never enter shared training by default. You opt in, review your contributions, withdraw consent, or delete examples.' },
   { icon: GitBranch, title: 'Approval-gated evolution', text: 'Candidate models train in separate version folders. They never reach production without an administrator approval and keep rollback available.' },
@@ -54,11 +55,12 @@ export default function Landing() {
         <section className="hero">
           <div className="hero-glow" />
           <div className="hero-copy">
-            <div className="eyebrow"><span className="pulse-dot" /> Independent intelligence · built from scratch</div>
+            <div className="eyebrow"><span className="pulse-dot" /> Original local engine · optional Cloud AI with web search</div>
             <h1>An AI platform that <span className="grad-text">learns with you</span> — and answers to you.</h1>
             <p className="hero-lead">
               Self-Evolving AI is a complete multi-user application with its own tokenizer, trainable neural network,
               cognitive pipeline, private memory, consent-based learning loop, background workers and administrator control.
+              An administrator can also connect a high-power Cloud AI model for general chat and internet search.
             </p>
             <div className="hero-cta">
               {user ? (
@@ -74,10 +76,10 @@ export default function Landing() {
               )}
             </div>
             <div className="hero-facts">
-              <div><b>0</b><span>external AI APIs</span></div>
+              <div><b>Local + Cloud</b><span>engine options</span></div>
               <div><b>0</b><span>token or hourly quotas</span></div>
-              <div><b>100%</b><span>original model code</span></div>
-              <div><b>Random</b><span>weight initialization</span></div>
+              <div><b>100%</b><span>original local model code</span></div>
+              <div><b>Random</b><span>local weight initialization</span></div>
             </div>
           </div>
           <div className="hero-panel card">
@@ -101,7 +103,7 @@ export default function Landing() {
           <div className="section-head">
             <span className="eyebrow">The platform</span>
             <h2>Everything a real AI application needs — in one repository.</h2>
-            <p className="muted">No chatbot wrapper. No hidden provider fallback. The reasoning, permissions, memory, training pipeline and controls are implemented here.</p>
+            <p className="muted">No hidden provider fallback. Deterministic tools, local memory, the from-scratch model and optional Cloud AI are labeled separately, and every permission, memory and training control is implemented here.</p>
           </div>
           <div className="feature-grid">
             {features.map((f) => (
@@ -133,15 +135,16 @@ export default function Landing() {
           <div className="honesty card">
             <div>
               <span className="eyebrow">Honest by design</span>
-              <h2>A small model that really learns — not a pretend giant.</h2>
+              <h2>A small local model that really learns — plus an optional Cloud AI brain.</h2>
               <p>
-                The neural model is a compact decoder-only transformer. It learns patterns from approved local data and can complete short text.
+                The local neural model is a compact decoder-only transformer. It learns patterns from approved local data and can complete short text.
                 It is <b>not</b> a general-purpose assistant with the knowledge of a large commercial model.
               </p>
               <p>
-                When a goal matches a deterministic tool, the answer comes from that tool. When it does not, the system says so, shows relevant
-                private memory or approved knowledge if found, and labels any neural continuation clearly. The baseline in this workspace has
-                about <b>262,000 parameters</b> — real learning, measurable loss reduction, real checkpoints.
+                For general conversation, an administrator can connect OpenAI, Anthropic Claude or OpenRouter in Admin &gt; System.
+                Open-ended chat then uses that provider, with native internet search and cited sources when enabled. Without a Cloud AI key, chat stays fully local:
+                deterministic tools answer matching goals, the system shows relevant private memory or approved knowledge, and any neural continuation is labeled clearly.
+                The local baseline has about <b>262,000 parameters</b> — real learning, measurable loss reduction, real checkpoints.
               </p>
               <div className="honesty-points">
                 <span><Network size={15} /> Original byte-level BPE tokenizer</span>
@@ -153,7 +156,8 @@ export default function Landing() {
               <div><span className="stat-label">Baseline parameters</span><b>262,080</b></div>
               <div><span className="stat-label">Training data</span><b>92 CC0 seed examples</b></div>
               <div><span className="stat-label">Architecture</span><b>tiny_transformer</b></div>
-              <div><span className="stat-label">External model weights</span><b>None</b></div>
+              <div><span className="stat-label">Local model weights</span><b>Trained here</b></div>
+              <div><span className="stat-label">Cloud AI</span><b>Optional, admin-configured</b></div>
             </div>
           </div>
         </section>
@@ -161,7 +165,7 @@ export default function Landing() {
 
       <footer className="landing-footer">
         <div className="brand"><span className="brand-mark small"><Sparkles size={14} /></span><span>Self-Evolving AI</span></div>
-        <p className="muted">Independent intelligence, private memory, controlled evolution. Runs on your own server without paid AI APIs.</p>
+        <p className="muted">Independent local intelligence, private memory and controlled evolution. Runs on your own server; optional Cloud AI with web search is configured by an administrator.</p>
         <div className="footer-links">
           <Link to="/privacy-policy">Privacy policy</Link>
           <Link to="/terms">Terms of use</Link>
