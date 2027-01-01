@@ -94,7 +94,7 @@ sudo systemctl status self-evolving-ai-api self-evolving-ai-worker
 curl -fsS http://127.0.0.1:8000/api/health
 ```
 
-After a schema-changing update, stop the API, run migrations (currently `python -c "from backend.db import init_db; init_db()"` or your reviewed migration), then start again.
+After a schema-changing update, stop the API and worker, back up the database, run `.venv/bin/alembic upgrade head` (review new revisions first), then start the services again. Alembic migrations have been tested on SQLite only; test on a PostgreSQL copy before production.
 
 ## 6. HTTPS reverse proxy (Caddy)
 

@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 from collections.abc import Generator
+from pathlib import Path
 
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from backend.core.config import get_settings
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class Base(DeclarativeBase):
@@ -35,10 +38,21 @@ if engine.dialect.name == "sqlite":
         cursor.close()
 
 
+def run_migrations(url: str | None = None) -> None:
+    """Apply Alembic migrations up to head (baseline revision 0001_initial)."""
+    from alembic import command
+    from alembic.config import Config
+
+    config = Config(str(ROOT / "alembic.ini"))
+    target = url or engine.url.render_as_string(hide_password=False)
+    config.set_main_option("sqlalchemy.url", target.replace("%", "%%"))
+    command.upgrade(config, "head")
+
+
 def init_db() -> None:
     import backend.models  # noqa: F401  (register mappers)
 
-    Base.metadata.create_all(bind=engine)
+    run_migrations()
 
 
 def get_db() -> Generator[Session, None, None]:

@@ -32,8 +32,8 @@ Private text is encrypted with AES-256-GCM before it reaches the database. Encry
 
 ## Retention and operational data
 
-- `retention_cleanup` job: expires stale approvals, deletes expired exports, marks expired sessions and writes `session_expired`, removes old verification tokens.
-- Authentication events and activity events are used in aggregate for analytics. They never contain passwords, session cookies, reset tokens, OAuth access tokens or other secrets. Retention is configurable only by writing cleanup logic in this version (no automatic purge of auth events yet — see status file).
+- `retention_cleanup` job: expires stale approvals, deletes expired exports, marks expired sessions and writes `session_expired`, removes old verification tokens and deletes authentication events older than `AUTH_EVENT_RETENTION_DAYS` (default 180; configure in `.env`).
+- Authentication events and activity events are used in aggregate for analytics. They never contain passwords, session cookies, reset tokens, OAuth access tokens or other secrets. Automatic pruning is implemented for authentication events only; user activity events and audit logs have no automatic purge yet — see the status file.
 - Errors recorded in job errors and logs must avoid private content; learning text is never put in server logs.
 
 ## Activity analytics

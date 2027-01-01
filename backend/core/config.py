@@ -67,6 +67,7 @@ class Settings:
     export_ttl_hours: int = field(default_factory=lambda: int(os.getenv("EXPORT_TTL_HOURS", "24")))
     auth_rate_limit: int = field(default_factory=lambda: int(os.getenv("AUTH_RATE_LIMIT", "12")))
     auth_rate_window_minutes: int = field(default_factory=lambda: int(os.getenv("AUTH_RATE_WINDOW_MINUTES", "15")))
+    auth_event_retention_days: int = field(default_factory=lambda: int(os.getenv("AUTH_EVENT_RETENTION_DAYS", "180")))
     max_upload_mb: int = field(default_factory=lambda: int(os.getenv("MAX_UPLOAD_MB", "5")))
     training_max_steps: int = field(default_factory=lambda: int(os.getenv("TRAINING_MAX_STEPS", "400")))
     training_default_steps: int = field(default_factory=lambda: int(os.getenv("TRAINING_DEFAULT_STEPS", "160")))

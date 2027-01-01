@@ -80,7 +80,9 @@ Open `http://localhost:5173`. Sign in with the administrator account from step 3
 |---|---|
 | Generate secrets / `.env` | `python scripts/generate_secrets.py --write .env` or `--print` |
 | Create first admin or promote | `python scripts/create_admin.py --email admin@example.com` (or `--password-env ADMIN_PASSWORD`, `--promote-existing`) |
-| Initialize DB and seed tools/skills | `python -c "from backend.main import bootstrap_database; bootstrap_database()"` (also runs on API start) |
+| Apply database migrations | `.venv/bin/alembic upgrade head` (API start and bootstrap also run this; baseline revision `0001_initial`) |
+| Show migration revision | `.venv/bin/alembic current` |
+| Initialize DB and seed tools/skills | `python -c "from backend.main import bootstrap_database; bootstrap_database()"` (runs Alembic migrations, also runs on API start) |
 | Bootstrap everything | `python scripts/bootstrap.py --admin-email admin@example.com --steps 120` |
 | Regenerate seed corpus | `python scripts/generate_seed_corpus.py --output datasets/seed_corpus.jsonl` |
 | Standalone training from scratch | `python scripts/train.py --corpus datasets/seed_corpus.jsonl --output data/manual_model --steps 120` |
@@ -125,7 +127,7 @@ Copy `.env.example` to `.env` for local use. Required in production:
 - `DATABASE_URL` — `postgresql+psycopg://...`; empty uses SQLite (`data/app.db`) for local development.
 - `FRONTEND_URL`, `BACKEND_URL` — public URLs.
 - `COOKIE_SECURE=true` behind HTTPS.
-- Optional: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`; SMTP settings for real email delivery.
+- Optional: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`; SMTP settings for real email delivery; `AUTH_EVENT_RETENTION_DAYS` (default 180) for authentication-event cleanup.
 
 Never commit `.env`, `data/`, backups, model files from private data, or credentials. `.gitignore` excludes them.
 
@@ -148,7 +150,7 @@ If `SMTP_HOST` is empty, verification and password-reset tokens are returned as 
 .venv/bin/python -m pytest -q
 ```
 
-The suite covers tokenizer training, model initialization/forward/loss/gradients/updates, checkpoint save/load, training reproducibility, grouped leakage-free splits, BM25 memory, Bayesian feedback learning, encryption and key rotation, encrypted backup/restore, registration/login/logout/session events, Google-unconfigured behavior, user isolation, consent and withdrawal, dataset creation, approval-gated training/promotion, rollback, tool permissions, approvals, task cancellation, skills, worker recovery, encrypted export, and persistence. See [REQUIREMENTS_STATUS.md](REQUIREMENTS_STATUS.md) for the latest actual run and evidence.
+The suite covers tokenizer training, model initialization/forward/loss/gradients/updates, checkpoint save/load, training reproducibility, grouped leakage-free splits, BM25 memory, Bayesian feedback learning, encryption and key rotation, encrypted backup/restore, Alembic upgrade/downgrade/re-upgrade, registration/login/logout/session events, Google-unconfigured behavior, user isolation, consent and withdrawal, dataset creation, approval-gated training/promotion, rollback, tool permissions, approvals, task cancellation, skills, worker recovery, encrypted export, persistence, and the 35-step end-to-end workflow. See [REQUIREMENTS_STATUS.md](REQUIREMENTS_STATUS.md) for the latest actual run and evidence.
 
 ## Deployment
 
@@ -171,7 +173,7 @@ The Docker images and Compose file are provided but were **not built or deployed
 - Passwords use Argon2id. Session tokens are random and stored only as SHA-256 hashes. Cookies are HttpOnly and SameSite=Lax; state-changing requests need the CSRF token.
 - Every conversation, memory, task, export, session and learning record query is scoped by the authenticated user ID on the backend. Administrators cannot read conversation or memory content through the admin API.
 - Users can withdraw consent, delete memories/conversations/contributions, export data as an encrypted file, revoke sessions and request account deletion. An administrator processes the purge; private rows are removed and dataset examples from that account are deactivated. Information already inside model weights requires retraining to remove.
-- Login, logout, failed login, session creation, expiry and revocation are recorded in `authentication_events`, separate from learning data. Passwords, cookies, reset tokens and OAuth tokens are never written to activity logs or learning data.
+- Login, logout, failed login, session creation, expiry and revocation are recorded in `authentication_events`, separate from learning data. Passwords, cookies, reset tokens and OAuth tokens are never written to activity logs or learning data. The `retention_cleanup` job deletes authentication events older than `AUTH_EVENT_RETENTION_DAYS` (default 180).
 
 See [docs/privacy/README.md](docs/privacy/README.md) and [docs/authentication/README.md](docs/authentication/README.md).
 
@@ -183,7 +185,7 @@ See [docs/privacy/README.md](docs/privacy/README.md) and [docs/authentication/RE
 - Memory vs. dialogue relations are not a general graph; graph-like relations are stored per memory but traversal is limited.
 - Self-improvement proposals are generated from measured evidence and stored for review. The sandbox does not apply source-code edits automatically.
 - Multi-agent orchestration is only a documented interface boundary; the product runs as one agent with tools and skills.
-- Schema management uses SQLAlchemy `create_all` (no Alembic migration history yet).
+- Schema management uses Alembic with one baseline revision (`0001_initial`). Upgrade, downgrade and re-upgrade pass on SQLite; migrations have not been tested against PostgreSQL, and future model changes need new revisions.
 - There is no dedicated queue server; the persistent DB-backed job queue with worker recovery is used instead of Redis.
 - Evaluation focuses on held-out language-model loss/perplexity/accuracy, task completion, tool and permission tests, and feedback behavior. It does not claim broad reasoning benchmarks.
 

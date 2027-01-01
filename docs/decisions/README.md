@@ -14,7 +14,7 @@
 | D10 | Consent + sanitization + admin review before dataset inclusion; grouped splits | Privacy and leakage prevention; no automatic training on chats | Learning is slower and data volume smaller by design |
 | D11 | Google OAuth via server-side authorization code flow | Does not trust frontend identity; links by verified email | Requires external credentials and HTTPS; unverified here |
 | D12 | Exact dependency set (FastAPI, SQLAlchemy, PyTorch, Argon2, cryptography, React, Vite, lucide-react) | Maintainable, standard, no AI frameworks | No LangChain-style agent framework; cognitive loop is hand-written |
-| D13 | Schema created by SQLAlchemy `create_all`; no Alembic yet | Keeps first release runnable and simple | Schema upgrades on existing DBs need manual migrations; tracked as incomplete |
+| D13 | Alembic manages the schema with a baseline revision (`0001_initial`); legacy DBs are stamped on upgrade | Versioned upgrade/downgrade path without breaking existing local databases | Only the baseline revision exists; future model changes need new revisions; PostgreSQL migration path is untested |
 | D14 | Evidence-driven improvement proposals, no automatic code modification | Requirement: agent may not change production code/permissions/weights autonomously | Self-development is advisory + model-experiment sandbox only |
 | D15 | No quotas in code; only capacity and safety controls | Meets unlimited-usage requirement honestly | Physical CPU/RAM and context limits still apply; documented in UI |
 | D16 | English-first UI and docs | Scope and clarity for first release | Multilingual UI and Arabic training are roadmap items, not implemented |

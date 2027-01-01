@@ -13,6 +13,7 @@ from backend.core.config import get_settings
 from backend.core.controls import get_control
 from backend.models import (
     ApprovalRequest,
+    AuthenticationEvent,
     DataExport,
     Dataset,
     Job,
@@ -150,11 +151,20 @@ def _job_retention_cleanup(db: Session, job: Job) -> dict:
         )
         expired_sessions += 1
     old_tokens = db.query(VerificationToken).filter(VerificationToken.created_at < now - timedelta(days=7)).delete(synchronize_session=False)
+    auth_retention_days = max(1, settings.auth_event_retention_days)
+    old_auth_events = db.query(AuthenticationEvent).filter(
+        AuthenticationEvent.timestamp < now - timedelta(days=auth_retention_days)
+    ).delete(synchronize_session=False)
     db.commit()
     return {
         "expired_approvals": expired_approvals, "deleted_exports": deleted_exports,
         "expired_sessions": expired_sessions, "deleted_verification_tokens": old_tokens,
-        "retention": {"exports_hours": settings.export_ttl_hours, "verification_tokens_days": 7},
+        "deleted_auth_events": old_auth_events,
+        "retention": {
+            "exports_hours": settings.export_ttl_hours,
+            "verification_tokens_days": 7,
+            "auth_events_days": auth_retention_days,
+        },
     }
 
 

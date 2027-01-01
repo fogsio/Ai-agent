@@ -18,9 +18,10 @@ WORKDIR /app
 # and set the torch device in training configuration.
 RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
 
-COPY pyproject.toml ./
+COPY pyproject.toml alembic.ini ./
 COPY backend ./backend
 COPY intelligence ./intelligence
+COPY migrations ./migrations
 COPY scripts ./scripts
 COPY datasets ./datasets
 RUN pip install --no-cache-dir .
@@ -33,5 +34,5 @@ USER appuser
 VOLUME ["/data"]
 EXPOSE 8000
 
-# Create/upgrade tables from the SQLAlchemy schema, then start the API.
-CMD ["sh", "-c", "python -c 'from backend.db import init_db; init_db()' && uvicorn backend.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*'"]
+# Apply Alembic migrations (baseline revision 0001_initial), then start the API.
+CMD ["sh", "-c", "alembic upgrade head && uvicorn backend.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*'"]
