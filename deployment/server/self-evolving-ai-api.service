@@ -1,0 +1,24 @@
+[Unit]
+Description=Self-Evolving AI API server
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=seai
+Group=seai
+WorkingDirectory=/opt/self-evolving-ai
+EnvironmentFile=/opt/self-evolving-ai/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/self-evolving-ai/.venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/var/lib/self-evolving-ai /opt/self-evolving-ai/data /opt/self-evolving-ai/sandbox
+
+[Install]
+WantedBy=multi-user.target

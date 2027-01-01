@@ -1,0 +1,44 @@
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+data/admin_credentials.txt
+*.pem
+*.key
+
+# Runtime data (database, encrypted exports, model weights, user workspaces, logs)
+data/app.db*
+data/models/
+data/exports/
+data/workspace/
+data/dev_app_secret
+data/dev_data_encryption_key
+backups/
+sandbox/reports/
+sandbox/candidates/
+sandbox/experiments/
+*.log
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/*.tsbuildinfo
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,31 @@
+# Caddy reverse proxy with automatic HTTPS for the single-server deployment.
+# Replace ai.example.com with your domain; point its DNS A/AAAA record to the server.
+ai.example.com {
+    encode gzip zstd
+
+    header {
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+
+    handle /api/* {
+        reverse_proxy 127.0.0.1:8000 {
+            header_up X-Real-IP {remote_host}
+        }
+    }
+
+    handle_path /assets/* {
+        root * /opt/self-evolving-ai/frontend/dist
+        file_server
+        header Cache-Control "public, max-age=2592000, immutable"
+    }
+
+    handle {
+        root * /opt/self-evolving-ai/frontend/dist
+        try_files {path} /index.html
+        file_server
+        header Cache-Control "no-cache"
+    }
+}

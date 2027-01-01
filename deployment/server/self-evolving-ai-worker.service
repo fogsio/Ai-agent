@@ -1,0 +1,25 @@
+[Unit]
+Description=Self-Evolving AI background worker
+After=network-online.target postgresql.service self-evolving-ai-api.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=seai
+Group=seai
+WorkingDirectory=/opt/self-evolving-ai
+EnvironmentFile=/opt/self-evolving-ai/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/self-evolving-ai/.venv/bin/python scripts/run_worker.py
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=120
+KillSignal=SIGTERM
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/var/lib/self-evolving-ai /opt/self-evolving-ai/data /opt/self-evolving-ai/sandbox
+
+[Install]
+WantedBy=multi-user.target

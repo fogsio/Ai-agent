@@ -1,0 +1,118 @@
+# Single-server production-style deployment: PostgreSQL + API + background worker + frontend reverse proxy.
+# Usage:
+#   cp .env.example .env   # then set production values (APP_SECRET_KEY, DATA_ENCRYPTION_KEY, POSTGRES_PASSWORD, ...)
+#   docker compose up -d --build
+#   docker compose exec backend python scripts/bootstrap.py --admin-email you@example.com
+# Put a TLS-terminating reverse proxy (Caddy, Nginx, Traefik) in front of the frontend port and set COOKIE_SECURE=true.
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-self_evolving_ai}
+      POSTGRES_USER: ${POSTGRES_USER:-self_evolving_ai}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-self_evolving_ai} -d ${POSTGRES_DB:-self_evolving_ai}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  backend:
+    build:
+      context: .
+      dockerfile: deployment/docker/backend.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_ENV: production
+      APP_NAME: ${APP_NAME:-Self-Evolving AI}
+      APP_SECRET_KEY: ${APP_SECRET_KEY:?Set APP_SECRET_KEY in .env}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY in .env}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-self_evolving_ai}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-self_evolving_ai}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
+      BACKEND_URL: ${BACKEND_URL:-http://localhost:8080}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost:8080/api/auth/google/callback}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-no-reply@example.com}
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-168}
+      EXPORT_TTL_HOURS: ${EXPORT_TTL_HOURS:-24}
+      AUTH_RATE_LIMIT: ${AUTH_RATE_LIMIT:-12}
+      AUTH_RATE_WINDOW_MINUTES: ${AUTH_RATE_WINDOW_MINUTES:-15}
+      TRAINING_MAX_STEPS: ${TRAINING_MAX_STEPS:-400}
+      TRAINING_DEFAULT_STEPS: ${TRAINING_DEFAULT_STEPS:-160}
+      ENABLE_WORKER_IN_APP: "false"
+      WORKER_POLL_SECONDS: ${WORKER_POLL_SECONDS:-1.0}
+      WORKER_TIMEOUT_SECONDS: ${WORKER_TIMEOUT_SECONDS:-900}
+      DATA_DIR: /data
+      MODEL_DIR: /data/models
+      EXPORT_DIR: /data/exports
+      WORKSPACE_DIR: /data/workspace
+      SANDBOX_DIR: /data/sandbox
+      SEED_CORPUS_PATH: /app/datasets/seed_corpus.jsonl
+      DOCS_ENABLED: ${DOCS_ENABLED:-true}
+    volumes:
+      - app_data:/data
+      - backups:/backups
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  worker:
+    build:
+      context: .
+      dockerfile: deployment/docker/backend.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    command: ["python", "scripts/run_worker.py"]
+    environment:
+      APP_ENV: production
+      APP_SECRET_KEY: ${APP_SECRET_KEY:?Set APP_SECRET_KEY in .env}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?Set DATA_ENCRYPTION_KEY in .env}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-self_evolving_ai}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-self_evolving_ai}
+      DATA_DIR: /data
+      MODEL_DIR: /data/models
+      EXPORT_DIR: /data/exports
+      WORKSPACE_DIR: /data/workspace
+      SANDBOX_DIR: /data/sandbox
+      SEED_CORPUS_PATH: /app/datasets/seed_corpus.jsonl
+      WORKER_POLL_SECONDS: ${WORKER_POLL_SECONDS:-1.0}
+      WORKER_TIMEOUT_SECONDS: ${WORKER_TIMEOUT_SECONDS:-900}
+      TRAINING_MAX_STEPS: ${TRAINING_MAX_STEPS:-400}
+    volumes:
+      - app_data:/data
+      - backups:/backups
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: ../deployment/docker/frontend.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+
+volumes:
+  pgdata:
+  app_data:
+  backups:
